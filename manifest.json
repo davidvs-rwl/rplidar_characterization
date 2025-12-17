@@ -1,0 +1,10 @@
+{
+  "name": "RPLIDAR Characterization Dashboard",
+  "short_name": "RPLIDAR",
+  "description": "Real-time RPLIDAR A1 visualization and parameter tuning",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0a0e14",
+  "theme_color": "#00ff9d"
+}

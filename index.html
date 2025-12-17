@@ -1,0 +1,770 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#00ff9d">
+    <title>RPLIDAR Dashboard</title>
+    <link rel="manifest" href="manifest.json">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Orbitron:wght@400;700;900&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-primary: #0a0e14;
+            --bg-secondary: #0d1117;
+            --bg-tertiary: #161b22;
+            --accent: #00ff9d;
+            --accent-dim: rgba(0, 255, 157, 0.3);
+            --accent-glow: rgba(0, 255, 157, 0.15);
+            --text-primary: #e6edf3;
+            --text-secondary: #8b949e;
+            --danger: #ff6b6b;
+            --warning: #ffd93d;
+            --border-color: rgba(0, 255, 157, 0.2);
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        html, body { height: 100%; overflow: hidden; }
+        body {
+            font-family: 'JetBrains Mono', monospace;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            touch-action: manipulation;
+        }
+        body::before {
+            content: '';
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0, 255, 157, 0.015) 2px, rgba(0, 255, 157, 0.015) 4px);
+            pointer-events: none;
+            z-index: 9999;
+        }
+        .app {
+            display: flex;
+            flex-direction: column;
+            height: 100%;
+            height: 100dvh;
+            padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+        }
+        .header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 12px 16px;
+            background: var(--bg-secondary);
+            border-bottom: 1px solid var(--border-color);
+            flex-shrink: 0;
+        }
+        .logo {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 18px;
+            font-weight: 700;
+            color: var(--accent);
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            text-shadow: 0 0 20px var(--accent-dim);
+        }
+        .status-badge {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 12px;
+            background: var(--bg-tertiary);
+            border: 1px solid var(--border-color);
+            border-radius: 20px;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--text-secondary);
+            transition: all 0.3s;
+        }
+        .status-dot.connected {
+            background: var(--accent);
+            box-shadow: 0 0 10px var(--accent);
+            animation: pulse 2s infinite;
+        }
+        .status-dot.streaming { animation: pulse 0.5s infinite; }
+        .status-dot.error { background: var(--danger); box-shadow: 0 0 10px var(--danger); }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+        .main { flex: 1; display: flex; flex-direction: column; overflow: hidden; position: relative; }
+        
+        .view-toggle {
+            display: flex;
+            justify-content: center;
+            gap: 4px;
+            padding: 8px 16px;
+            background: var(--bg-secondary);
+        }
+        .view-btn {
+            padding: 8px 16px;
+            background: var(--bg-tertiary);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            color: var(--text-secondary);
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .view-btn.active {
+            background: var(--accent);
+            color: var(--bg-primary);
+            border-color: var(--accent);
+        }
+        .view-btn:not(.active):active {
+            background: var(--bg-primary);
+        }
+        
+        .display-container {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 8px;
+            position: relative;
+            min-height: 0;
+        }
+        .display-wrapper {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            max-width: min(100vw - 16px, 100vh - 300px);
+            max-height: min(100vw - 16px, 100vh - 300px);
+        }
+        #plotCanvas {
+            width: 100%;
+            height: 100%;
+            background: var(--bg-secondary);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+        }
+        #cameraImage {
+            transform: rotate(180deg);
+            width: 100%;
+            height: 100%;
+            background: var(--bg-secondary);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            object-fit: contain;
+            display: none;
+        }
+        .stats-overlay {
+            position: absolute;
+            top: 16px;
+            left: 16px;
+            right: 16px;
+            display: flex;
+            justify-content: space-between;
+            pointer-events: none;
+        }
+        .stat-box {
+            background: rgba(10, 14, 20, 0.9);
+            border: 1px solid var(--border-color);
+            padding: 8px 12px;
+            border-radius: 8px;
+            backdrop-filter: blur(10px);
+        }
+        .stat-label { font-size: 9px; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 2px; }
+        .stat-value { font-family: 'Orbitron', sans-serif; font-size: 16px; font-weight: 700; color: var(--accent); }
+        .control-panel {
+            background: var(--bg-secondary);
+            border-top: 1px solid var(--border-color);
+            padding: 12px 16px;
+            flex-shrink: 0;
+        }
+        .controls-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 10px;
+            margin-bottom: 12px;
+        }
+        .control-group {
+            background: var(--bg-tertiary);
+            border: 1px solid var(--border-color);
+            border-radius: 10px;
+            padding: 10px;
+        }
+        .control-group.full-width { grid-column: span 2; }
+        .control-label {
+            font-size: 10px;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 6px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .control-value { font-family: 'Orbitron', sans-serif; color: var(--accent); font-weight: 600; }
+        input[type="range"] {
+            -webkit-appearance: none;
+            width: 100%;
+            height: 6px;
+            background: var(--bg-primary);
+            border-radius: 3px;
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 24px;
+            height: 24px;
+            background: var(--accent);
+            border-radius: 50%;
+            cursor: pointer;
+            box-shadow: 0 0 15px var(--accent-dim);
+            border: 3px solid var(--bg-primary);
+        }
+        select {
+            width: 100%;
+            padding: 10px 12px;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 13px;
+            outline: none;
+        }
+        select:focus { border-color: var(--accent); box-shadow: 0 0 10px var(--accent-glow); }
+        .button-row { display: flex; gap: 12px; }
+        .btn {
+            flex: 1;
+            padding: 14px 20px;
+            border: none;
+            border-radius: 12px;
+            font-family: 'Orbitron', sans-serif;
+            font-size: 13px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            cursor: pointer;
+            transition: all 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+        .btn-primary {
+            background: var(--accent);
+            color: var(--bg-primary);
+            box-shadow: 0 0 20px var(--accent-dim);
+        }
+        .btn-primary:active { transform: scale(0.98); }
+        .btn-primary.streaming { background: var(--danger); box-shadow: 0 0 20px rgba(255, 107, 107, 0.3); }
+        .btn-secondary {
+            background: var(--bg-tertiary);
+            color: var(--text-primary);
+            border: 1px solid var(--border-color);
+        }
+        .btn-secondary.connected {
+            border-color: var(--accent);
+            color: var(--accent);
+        }
+        .modal-overlay {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(10, 14, 20, 0.95);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+            padding: 20px;
+            opacity: 0;
+            visibility: hidden;
+            transition: all 0.3s;
+        }
+        .modal-overlay.visible { opacity: 1; visibility: visible; }
+        .modal {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            padding: 24px;
+            width: 100%;
+            max-width: 360px;
+        }
+        .modal-title {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 18px;
+            font-weight: 700;
+            color: var(--accent);
+            text-align: center;
+            margin-bottom: 20px;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+        .input-group { margin-bottom: 16px; }
+        .input-group label {
+            display: block;
+            font-size: 11px;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 8px;
+        }
+        .input-group input {
+            width: 100%;
+            padding: 12px 14px;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 14px;
+            outline: none;
+        }
+        .input-group input:focus { border-color: var(--accent); }
+        .toast {
+            position: fixed;
+            bottom: 100px;
+            left: 50%;
+            transform: translateX(-50%) translateY(100px);
+            background: var(--bg-tertiary);
+            border: 1px solid var(--border-color);
+            padding: 12px 20px;
+            border-radius: 8px;
+            font-size: 13px;
+            opacity: 0;
+            transition: all 0.3s;
+            z-index: 1001;
+        }
+        .toast.visible { transform: translateX(-50%) translateY(0); opacity: 1; }
+        .toast.success { border-color: var(--accent); color: var(--accent); }
+        .toast.error { border-color: var(--danger); color: var(--danger); }
+        
+        .camera-label {
+            position: absolute;
+            bottom: 16px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(10, 14, 20, 0.9);
+            border: 1px solid var(--border-color);
+            padding: 6px 12px;
+            border-radius: 6px;
+            font-size: 11px;
+            color: var(--accent);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="app">
+        <header class="header">
+            <div class="logo">RPLIDAR</div>
+            <div class="status-badge">
+                <div class="status-dot" id="statusDot"></div>
+                <span id="statusText">Disconnected</span>
+            </div>
+        </header>
+        
+        <div class="view-toggle">
+            <button class="view-btn active" data-view="lidar">LIDAR</button>
+            <button class="view-btn" data-view="cam0">CAM0</button>
+            <button class="view-btn" data-view="cam1">CAM1</button>
+        </div>
+        
+        <main class="main">
+            <div class="display-container">
+                <div class="display-wrapper">
+                    <canvas id="plotCanvas"></canvas>
+                    <img id="cameraImage" alt="Camera Feed">
+                </div>
+                <div class="stats-overlay" id="statsOverlay">
+                    <div class="stat-box">
+                        <div class="stat-label">Scan Rate</div>
+                        <div class="stat-value"><span id="scanRate">0.0</span> Hz</div>
+                    </div>
+                    <div class="stat-box">
+                        <div class="stat-label">Points</div>
+                        <div class="stat-value" id="pointCount">0</div>
+                    </div>
+                </div>
+                <div class="camera-label" id="cameraLabel">IMX219</div>
+            </div>
+            <div class="control-panel">
+                <div class="controls-grid" id="lidarControls">
+                    <div class="control-group">
+                        <div class="control-label">
+                            <span>Min Quality</span>
+                            <span class="control-value" id="qualityValue">0</span>
+                        </div>
+                        <input type="range" id="minQuality" min="0" max="15" value="0">
+                    </div>
+                    <div class="control-group">
+                        <div class="control-label">
+                            <span>Max Distance</span>
+                            <span class="control-value"><span id="distanceValue">12.0</span>m</span>
+                        </div>
+                        <input type="range" id="maxDistance" min="1000" max="12000" value="12000" step="500">
+                    </div>
+                    <div class="control-group full-width">
+                        <div class="control-label">Scan Mode</div>
+                        <select id="scanMode">
+                            <option value="Standard">Standard (2K pts)</option>
+                            <option value="Express">Express (4K pts)</option>
+                            <option value="Boost" selected>Boost (8K pts)</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="button-row">
+                    <button class="btn btn-secondary" id="connectBtn">Connect</button>
+                    <button class="btn btn-primary" id="streamBtn">
+                        <span id="streamBtnText">Start</span>
+                    </button>
+                </div>
+            </div>
+        </main>
+    </div>
+    <div class="modal-overlay" id="settingsModal">
+        <div class="modal">
+            <div class="modal-title">Connection</div>
+            <div class="input-group">
+                <label>WebSocket URL</label>
+                <input type="text" id="wsUrl" placeholder="ws://192.168.1.x:8765">
+            </div>
+            <div class="button-row">
+                <button class="btn btn-secondary" id="cancelSettings">Cancel</button>
+                <button class="btn btn-primary" id="saveSettings">Connect</button>
+            </div>
+        </div>
+    </div>
+    <div class="toast" id="toast"></div>
+    <script>
+        const state = { 
+            ws: null, connected: false, streaming: false, simulate: false,
+            viewMode: 'lidar',
+            pendingViewChange: false,
+            config: { min_quality: 0, max_distance: 12000, scan_mode: 'Boost' },
+            scanData: [], scanRate: 0, pointCount: 0 
+        };
+        const el = {
+            statusDot: document.getElementById('statusDot'),
+            statusText: document.getElementById('statusText'),
+            scanRate: document.getElementById('scanRate'),
+            pointCount: document.getElementById('pointCount'),
+            plotCanvas: document.getElementById('plotCanvas'),
+            cameraImage: document.getElementById('cameraImage'),
+            cameraLabel: document.getElementById('cameraLabel'),
+            statsOverlay: document.getElementById('statsOverlay'),
+            lidarControls: document.getElementById('lidarControls'),
+            minQuality: document.getElementById('minQuality'),
+            maxDistance: document.getElementById('maxDistance'),
+            scanMode: document.getElementById('scanMode'),
+            qualityValue: document.getElementById('qualityValue'),
+            distanceValue: document.getElementById('distanceValue'),
+            streamBtn: document.getElementById('streamBtn'),
+            streamBtnText: document.getElementById('streamBtnText'),
+            connectBtn: document.getElementById('connectBtn'),
+            settingsModal: document.getElementById('settingsModal'),
+            wsUrl: document.getElementById('wsUrl'),
+            cancelSettings: document.getElementById('cancelSettings'),
+            saveSettings: document.getElementById('saveSettings'),
+            toast: document.getElementById('toast'),
+            viewBtns: document.querySelectorAll('.view-btn')
+        };
+        let ctx, canvasWidth, canvasHeight;
+        
+        function setupCanvas() {
+            const canvas = el.plotCanvas;
+            const rect = canvas.getBoundingClientRect();
+            const dpr = window.devicePixelRatio || 1;
+            canvasWidth = rect.width;
+            canvasHeight = rect.height;
+            canvas.width = canvasWidth * dpr;
+            canvas.height = canvasHeight * dpr;
+            ctx = canvas.getContext('2d');
+            ctx.scale(dpr, dpr);
+        }
+        
+        function drawPlot() {
+            if (state.viewMode !== 'lidar') {
+                requestAnimationFrame(drawPlot);
+                return;
+            }
+            
+            const w = canvasWidth, h = canvasHeight;
+            const centerX = w / 2, centerY = h / 2;
+            const maxDistMeters = state.config.max_distance / 1000;
+            const padding = 40;
+            const plotSize = Math.min(w, h) - padding * 2;
+            const scale = plotSize / (maxDistMeters * 2);
+            
+            ctx.clearRect(0, 0, w, h);
+            
+            ctx.strokeStyle = 'rgba(0, 255, 157, 0.1)';
+            ctx.lineWidth = 1;
+            
+            const gridStep = maxDistMeters <= 3 ? 0.5 : maxDistMeters <= 6 ? 1 : 2;
+            
+            for (let x = -maxDistMeters; x <= maxDistMeters; x += gridStep) {
+                const px = centerX + x * scale;
+                ctx.beginPath();
+                ctx.moveTo(px, padding);
+                ctx.lineTo(px, h - padding);
+                ctx.stroke();
+            }
+            
+            for (let y = -maxDistMeters; y <= maxDistMeters; y += gridStep) {
+                const py = centerY - y * scale;
+                ctx.beginPath();
+                ctx.moveTo(padding, py);
+                ctx.lineTo(w - padding, py);
+                ctx.stroke();
+            }
+            
+            ctx.strokeStyle = 'rgba(0, 255, 157, 0.4)';
+            ctx.lineWidth = 2;
+            
+            ctx.beginPath();
+            ctx.moveTo(padding, centerY);
+            ctx.lineTo(w - padding, centerY);
+            ctx.stroke();
+            
+            ctx.beginPath();
+            ctx.moveTo(centerX, padding);
+            ctx.lineTo(centerX, h - padding);
+            ctx.stroke();
+            
+            ctx.fillStyle = 'rgba(0, 255, 157, 0.6)';
+            ctx.font = '11px JetBrains Mono';
+            
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'top';
+            for (let x = -maxDistMeters; x <= maxDistMeters; x += gridStep) {
+                if (x === 0) continue;
+                const px = centerX + x * scale;
+                ctx.fillText(x.toFixed(1) + 'm', px, centerY + 5);
+            }
+            
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            for (let y = -maxDistMeters; y <= maxDistMeters; y += gridStep) {
+                if (y === 0) continue;
+                const py = centerY - y * scale;
+                ctx.fillText(y.toFixed(1) + 'm', centerX + 5, py);
+            }
+            
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'top';
+            ctx.fillText('0', centerX + 5, centerY + 5);
+            
+            ctx.fillStyle = 'rgba(0, 255, 157, 0.8)';
+            ctx.font = '12px JetBrains Mono';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'bottom';
+            ctx.fillText('X (m)', w - padding, centerY - 8);
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('Y (m)', centerX + 8, padding + 10);
+            
+            if (state.scanData.length > 0) {
+                ctx.shadowColor = '#00ff9d';
+                ctx.shadowBlur = 6;
+                
+                state.scanData.forEach(point => {
+                    const angleRad = (point.angle - 90) * (Math.PI / 180);
+                    const distMeters = point.distance / 1000;
+                    
+                    const x = distMeters * Math.cos(angleRad);
+                    const y = distMeters * Math.sin(angleRad);
+                    
+                    const px = centerX + x * scale;
+                    const py = centerY - y * scale;
+                    
+                    if (px < padding || px > w - padding || py < padding || py > h - padding) return;
+                    
+                    const quality = point.quality / 15;
+                    ctx.fillStyle = `rgba(0, 255, 157, ${0.4 + quality * 0.6})`;
+                    
+                    ctx.beginPath();
+                    ctx.arc(px, py, 2 + quality * 2, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+                
+                ctx.shadowBlur = 0;
+            }
+            
+            ctx.fillStyle = '#00ff9d';
+            ctx.shadowColor = '#00ff9d';
+            ctx.shadowBlur = 15;
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, 5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.shadowBlur = 0;
+            
+            requestAnimationFrame(drawPlot);
+        }
+        
+        // Update UI only - no server communication
+        function updateViewUI(mode) {
+            el.viewBtns.forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.view === mode);
+            });
+            
+            if (mode === 'lidar') {
+                el.plotCanvas.style.display = 'block';
+                el.cameraImage.style.display = 'none';
+                el.statsOverlay.style.display = 'flex';
+                el.cameraLabel.style.display = 'none';
+                el.lidarControls.style.display = 'grid';
+            } else {
+                el.plotCanvas.style.display = 'none';
+                el.cameraImage.style.display = 'block';
+                el.statsOverlay.style.display = 'none';
+                el.cameraLabel.style.display = 'block';
+                el.cameraLabel.textContent = mode === 'cam0' ? 'IMX219' : 'IMX477';
+                el.lidarControls.style.display = 'none';
+            }
+        }
+        
+        // Handle user clicking view button
+        function requestViewChange(mode) {
+            if (state.viewMode === mode) return;
+            if (!state.connected) {
+                state.viewMode = mode;
+                updateViewUI(mode);
+                return;
+            }
+            
+            // Update local state and UI immediately
+            state.viewMode = mode;
+            updateViewUI(mode);
+            
+            // Tell server to change stream
+            state.ws.send(JSON.stringify({ type: 'set_view', mode: mode }));
+        }
+        
+        function connect(url) {
+            if (state.ws) state.ws.close();
+            updateStatus('connecting');
+            try {
+                state.ws = new WebSocket(url);
+                state.ws.onopen = () => {
+                    state.connected = true; updateStatus('connected');
+                    showToast('Connected', 'success');
+                    localStorage.setItem('rplidar_ws_url', url);
+                    state.ws.send(JSON.stringify({ type: 'get_status' }));
+                    // Tell server our current view mode
+                    state.ws.send(JSON.stringify({ type: 'set_view', mode: state.viewMode }));
+                    updateConnectButton();
+                };
+                state.ws.onclose = () => { state.connected = false; state.streaming = false; updateStatus('disconnected'); updateStreamButton(); updateConnectButton(); };
+                state.ws.onerror = () => { showToast('Connection failed', 'error'); updateStatus('error'); };
+                state.ws.onmessage = (e) => handleMessage(JSON.parse(e.data));
+            } catch (e) { showToast('Invalid WebSocket URL', 'error'); updateStatus('error'); }
+        }
+        
+        function handleMessage(msg) {
+            if (msg.type === 'status') { 
+                state.simulate = msg.simulate; 
+                state.config = { ...state.config, ...msg.config }; 
+                updateControls(); 
+                if (msg.simulate) el.statusText.textContent = 'Simulation';
+            }
+            else if (msg.type === 'scan') { 
+                // Only process if we're in lidar mode
+                if (state.viewMode === 'lidar') {
+                    state.scanData = msg.data.points; 
+                    state.scanRate = msg.data.scan_rate; 
+                    state.pointCount = msg.data.point_count; 
+                    updateStats(); 
+                }
+            }
+            else if (msg.type === 'camera') {
+                // Only process if we're in the matching camera mode
+                const expectedMode = 'cam' + msg.camera_id;
+                if (state.viewMode === expectedMode) {
+                    el.cameraImage.src = 'data:image/jpeg;base64,' + msg.frame;
+                }
+            }
+            else if (msg.type === 'config_updated') { 
+                state.config = { ...state.config, ...msg.config }; 
+                updateControls(); 
+            }
+            else if (msg.type === 'ack') { 
+                state.streaming = msg.action === 'start_stream'; 
+                updateStreamButton(); 
+            }
+            // Ignore view_changed messages - we manage view locally
+        }
+        
+        function sendConfig(updates) { if (state.ws && state.connected) state.ws.send(JSON.stringify({ type: 'update_config', config: updates })); }
+        
+        function updateStatus(status) {
+            el.statusDot.className = 'status-dot';
+            if (status === 'connected') { el.statusDot.classList.add('connected'); el.statusText.textContent = state.simulate ? 'Simulation' : 'Connected'; }
+            else if (status === 'streaming') { el.statusDot.classList.add('connected', 'streaming'); el.statusText.textContent = 'Streaming'; }
+            else if (status === 'connecting') el.statusText.textContent = 'Connecting...';
+            else if (status === 'error') { el.statusDot.classList.add('error'); el.statusText.textContent = 'Error'; }
+            else el.statusText.textContent = 'Disconnected';
+        }
+        
+        function updateStreamButton() {
+            if (state.streaming) { el.streamBtn.classList.add('streaming'); el.streamBtnText.textContent = 'Stop'; updateStatus('streaming'); }
+            else { el.streamBtn.classList.remove('streaming'); el.streamBtnText.textContent = 'Start'; if (state.connected) updateStatus('connected'); }
+        }
+        
+        function updateConnectButton() {
+            if (state.connected) {
+                el.connectBtn.textContent = 'Connected';
+                el.connectBtn.classList.add('connected');
+            } else {
+                el.connectBtn.textContent = 'Connect';
+                el.connectBtn.classList.remove('connected');
+            }
+        }
+        
+        function updateStats() { el.scanRate.textContent = state.scanRate.toFixed(1); el.pointCount.textContent = state.pointCount; }
+        
+        function updateControls() {
+            el.minQuality.value = state.config.min_quality; el.qualityValue.textContent = state.config.min_quality;
+            el.maxDistance.value = state.config.max_distance; el.distanceValue.textContent = (state.config.max_distance / 1000).toFixed(1);
+            el.scanMode.value = state.config.scan_mode;
+        }
+        
+        function showToast(message, type = 'info') { el.toast.textContent = message; el.toast.className = `toast ${type} visible`; setTimeout(() => el.toast.classList.remove('visible'), 3000); }
+        
+        function setupEventListeners() {
+            el.streamBtn.addEventListener('click', () => {
+                if (!state.connected) { el.settingsModal.classList.add('visible'); return; }
+                state.ws.send(JSON.stringify({ type: state.streaming ? 'stop_stream' : 'start_stream' }));
+            });
+            el.connectBtn.addEventListener('click', () => el.settingsModal.classList.add('visible'));
+            el.cancelSettings.addEventListener('click', () => el.settingsModal.classList.remove('visible'));
+            el.saveSettings.addEventListener('click', () => { const url = el.wsUrl.value.trim(); if (url) { connect(url); el.settingsModal.classList.remove('visible'); } });
+            el.settingsModal.addEventListener('click', (e) => { if (e.target === el.settingsModal) el.settingsModal.classList.remove('visible'); });
+            el.minQuality.addEventListener('input', (e) => { el.qualityValue.textContent = e.target.value; state.config.min_quality = parseInt(e.target.value); });
+            el.minQuality.addEventListener('change', (e) => sendConfig({ min_quality: parseInt(e.target.value) }));
+            el.maxDistance.addEventListener('input', (e) => { el.distanceValue.textContent = (parseInt(e.target.value) / 1000).toFixed(1); state.config.max_distance = parseInt(e.target.value); });
+            el.maxDistance.addEventListener('change', (e) => sendConfig({ max_distance: parseInt(e.target.value) }));
+            el.scanMode.addEventListener('change', (e) => sendConfig({ scan_mode: e.target.value }));
+            window.addEventListener('resize', setupCanvas);
+            
+            el.viewBtns.forEach(btn => {
+                btn.addEventListener('click', () => requestViewChange(btn.dataset.view));
+            });
+        }
+        
+        function init() { 
+            setupCanvas(); 
+            setupEventListeners(); 
+            drawPlot();
+            updateViewUI('lidar');
+            const savedUrl = localStorage.getItem('rplidar_ws_url');
+            el.wsUrl.value = savedUrl || `ws://${window.location.hostname || 'localhost'}:8765`;
+            if (savedUrl) setTimeout(() => connect(savedUrl), 500);
+        }
+        
+        document.addEventListener('DOMContentLoaded', init);
+    </script>
+</body>
+</html>
